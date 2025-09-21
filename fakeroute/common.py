@@ -35,12 +35,6 @@ import os, re, socket
 CONFIGPATH = ["./targets", "~/.fakeroute/targets", "/etc/fakeroute/targets"]
 
 # -----------------------------------------------------------------
-# Messages
-# -----------------------------------------------------------------
-
-ERR_NO_CONF = "E: No configuration directory found in %r" % CONFIGPATH
-
-# -----------------------------------------------------------------
 # Load fakeroute file
 # -----------------------------------------------------------------
 
