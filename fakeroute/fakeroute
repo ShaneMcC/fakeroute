@@ -39,9 +39,8 @@ from dpkt.ip import IP
 from dpkt.icmp import ICMP
 from dpkt.ip6 import IP6
 from dpkt.icmp6 import ICMP6
-from common import get_cfg_path, get_handled_files, CONFIGPATH
 
-import dpkt, socket, sys, threading, zlib
+import os, re, dpkt, socket, sys, threading, zlib
 
 from netfilterqueue import NetfilterQueue
 
@@ -49,10 +48,11 @@ from netfilter.rule import Rule, Target
 from netfilter.table import Table, IptablesError
 
 import logging
-logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+
+logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logging.getLogger().setLevel(logging.DEBUG)
 
-logger = logging.getLogger('fakeroute')
+logger = logging.getLogger("fakeroute")
 
 # -----------------------------------------------------------------
 # Constants
@@ -65,15 +65,19 @@ IPTABLES_TARGET_CHAIN = "INPUT"
 QUEUE_NUM_IPV4 = 1
 QUEUE_NUM_IPV6 = 0
 
+# Directory in which fakeroute expects some network topologies
+CONFIGPATH = ["./targets", "~/.fakeroute/targets", "/etc/fakeroute/targets"]
+
 # -----------------------------------------------------------------
 # Global variables used in cb4() and cb6()
 # -----------------------------------------------------------------
 
-# Socket use to send IPv4 replies
-sock4 = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+if __name__ == "__main__":
+    # Socket use to send IPv4 replies
+    sock4 = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
 
-# Socket use to send IPv6 replies
-sock6 = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_RAW)
+    # Socket use to send IPv6 replies
+    sock6 = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_RAW)
 
 # Emulated network topology
 hopmap = dict()
@@ -81,6 +85,57 @@ hopmap = dict()
 # -----------------------------------------------------------------
 # Load fakeroute file
 # -----------------------------------------------------------------
+
+
+def get_cfg_path():
+    """
+    :brief For each directory stored in CONFIGPATH, return the first
+        existing directory. If no one exists, return None.
+    :return The first valid configuration directory, None otherwise
+    """
+    for path in CONFIGPATH:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def sort_ip4_list(l):
+    """
+    :brief Sort a list of IPv4 address in the lexicographic order
+    :param l The list to sort
+    :return The corresponding sorted list
+    """
+    ll = [tuple(x.split(".")) for x in l]
+    ll.sort()
+    return [".".join(x) for x in ll]
+
+
+def get_handled_files(cfg_path):
+    """
+    :brief Retrieve according to the filenames in 'cfg_path' the IPs
+        handled by fakeroute.
+    :param cfg_path The directory storing the network topology
+        emulated by fakeroute.
+    :return A pair made of two dictionnaries:
+        handled4 { String: String } maps a target IPv4 with the filename it is issued
+        handled6 { String: String } maps a target IPv6 with the filename it is issued
+    """
+    handled4, handled6 = ({}, {})
+    filenames = os.listdir(cfg_path)
+    for filename in filenames:
+        m = re.match(r"(?P<ip>[0-9a-fA-F.\:]+)-.*", filename)
+        if m:
+            try:
+                ip_version = str_ip_get_version(m.group("ip"))
+                if ip_version == socket.AF_INET6:
+                    handled6[filename.split("-")[0]] = os.path.join(cfg_path, filename)
+                elif ip_version == socket.AF_INET:
+                    handled4[filename.split("-")[0]] = os.path.join(cfg_path, filename)
+            except ValueError as why:
+                print(why)
+        else:
+            print("I: Ignored target file '%s'" % filename)
+    return (handled4, handled6)
 
 
 def parse_file(dst_ip, filename, hopmap):
@@ -147,9 +202,8 @@ def queue_make(callback, is_ipv6):
 # IPv4/IPv6 abstraction
 # -----------------------------------------------------------------
 
+
 # IP layer
-
-
 def packet_get_version(packet):
     if isinstance(packet, IP):
         return socket.AF_INET
@@ -213,6 +267,23 @@ def ip_get_version(ip):
     elif size_ip == 4:  # IPv4
         return socket.AF_INET
     raise ValueError(f"Invalid IP ({ip}) (size = {size_ip})")
+
+
+def str_ip_get_version(ip):
+    """
+    :param ip A string which should contain an IP address
+    """
+    try:  # IPv6 ?
+        ip = socket.inet_pton(socket.AF_INET6, ip)
+        return socket.AF_INET6
+    except socket.error:
+        pass
+    try:  # IPv4 ?
+        ip = socket.inet_pton(socket.AF_INET, ip)
+        return socket.AF_INET
+    except socket.error:
+        pass
+    raise ValueError(f"Invalid IP ({ip})")
 
 
 def str_to_ip(ip):
@@ -374,7 +445,9 @@ def make_reply(probe_packet):
         # icmp_data.data = str(probe_packet)[:(probe_packet.__hdr_len__ + 8)]
         icmp_data.data = bytes(probe_packet)
 
-    logger.debug(f"Building fake answer {fake_ip} -> {ip_to_str(packet_get_src_ip(probe_packet))}")
+    logger.debug(
+        f"Building fake answer {fake_ip} -> {ip_to_str(packet_get_src_ip(probe_packet))}"
+    )
 
     icmp_reply = make_icmp_reply(
         str_to_ip(fake_ip),  # src_ip
@@ -446,9 +519,7 @@ def update_rules(ips, is_ipv6, rules):
     table = Table("filter", auto_commit=False, ipv6=is_ipv6)
     queue_num = QUEUE_NUM_IPV6 if is_ipv6 else QUEUE_NUM_IPV4
     for ip in ips:
-        rule = Rule(
-            destination=ip, jump=Target("NFQUEUE", f"--queue-num {queue_num}")
-        )
+        rule = Rule(destination=ip, jump=Target("NFQUEUE", f"--queue-num {queue_num}"))
         rules.append(rule)
         table.append_rule(IPTABLES_TARGET_CHAIN, rule)
     table.commit()
@@ -465,7 +536,9 @@ def delete_rules(rules, is_ipv6):
     if not rules:
         return False
 
-    logger.info("Removing previously added {'ip6tables' if is_ipv6 else 'iptables'} rules")
+    logger.info(
+        "Removing previously added {'ip6tables' if is_ipv6 else 'iptables'} rules"
+    )
     table = Table("filter", ipv6=is_ipv6)
     for rule in rules:
         try:
@@ -542,7 +615,9 @@ def main(has_ipv6):
     rules4, rules6 = [], []
 
     # Adding iptables rules
-    logger.info("Adding iptables rules for handled destinations (see `iptables -nL` and `ip6tables -nL`)")
+    logger.info(
+        "Adding iptables rules for handled destinations (see `iptables -nL` and `ip6tables -nL`)"
+    )
     if has_ipv4:
         update_rules(handled4.keys(), False, rules4)
     if has_ipv6:
@@ -602,13 +677,15 @@ if __name__ == "__main__":
     else:
         has_ipv6 = False
         if len(sys.argv) == 1:
-            logger.info(f"You should run either `{sys.argv[0]} -4` or `{sys.argv[0]} -6`. Default set to '-4'")
+            logger.info(
+                f"You should run either `{sys.argv[0]} -4` or `{sys.argv[0]} -6`. Default set to '-4'"
+            )
         elif len(sys.argv) == 2:
             if sys.argv[1] == "-6":
                 has_ipv6 = True
             elif sys.argv[1] == "-4":
                 has_ipv6 = False
             else:
-                sys.stderr.writeln(f"usage: {sys.argv[0]} (-4|-6)")
+                sys.stderr.write(f"usage: {sys.argv[0]} (-4|-6)\n")
                 sys.exit(-1)
         main(has_ipv6)
