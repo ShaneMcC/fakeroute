@@ -55,7 +55,7 @@ except:
 #-----------------------------------------------------------------
 
 # Target Chain
-IPTABLES_TARGET_CHAIN = 'OUTPUT'
+IPTABLES_TARGET_CHAIN = 'INPUT'
 
 # Netfilter queue-nums
 QUEUE_NUM_IPV4 = 1
