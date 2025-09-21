@@ -35,50 +35,52 @@
 
 WITH_THREADS = False
 
-from dpkt.ip    import IP
-from dpkt.icmp  import ICMP
-from dpkt.ip6   import IP6
+from dpkt.ip import IP
+from dpkt.icmp import ICMP
+from dpkt.ip6 import IP6
 from dpkt.icmp6 import ICMP6
-from common     import get_cfg_path, get_handled_files, str_ip_get_version
+from common import get_cfg_path, get_handled_files, str_ip_get_version
 
 import dpkt, socket, sys, threading, zlib
 
 from netfilterqueue import NetfilterQueue
 
-from netfilter.rule  import Rule, Target
+from netfilter.rule import Rule, Target
 from netfilter.table import Table, IptablesError
 
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 # Constants
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 
 # Target Chain
-IPTABLES_TARGET_CHAIN = 'INPUT'
+IPTABLES_TARGET_CHAIN = "INPUT"
 
 # Netfilter queue-nums
 QUEUE_NUM_IPV4 = 1
 QUEUE_NUM_IPV6 = 0
 
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 # Messages
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 
 ERR_INVALID_PARAMETER = "E: Invalid parameter (%r)"
-ERR_INVALID_IP        = "E: Invalid IP (%r) (size = %r)"
-INF_ADD_IPTABLES      = "I: Adding iptables rules for handled destinations (see \"iptables -nL\" and \"ip6tables -nL\")"
-INF_DEL_IPTABLES      = "I: Removing previously added ip%stables rules"
-INF_RUNNING           = "I: Running..."
-INF_RUNNING_DEFAULT   = "I: You should run either '%s -4' or either '%s -6'. Default set to '-4'"
-INF_RUNNING_IPV4      = "I: Handling IPv4 probe packets..."
-INF_RUNNING_IPV6      = "I: Handling IPv6 prove packets..."
-INF_TERMINATED        = "I: Fakeroute terminated."
+ERR_INVALID_IP = "E: Invalid IP (%r) (size = %r)"
+INF_ADD_IPTABLES = 'I: Adding iptables rules for handled destinations (see "iptables -nL" and "ip6tables -nL")'
+INF_DEL_IPTABLES = "I: Removing previously added ip%stables rules"
+INF_RUNNING = "I: Running..."
+INF_RUNNING_DEFAULT = (
+    "I: You should run either '%s -4' or either '%s -6'. Default set to '-4'"
+)
+INF_RUNNING_IPV4 = "I: Handling IPv4 probe packets..."
+INF_RUNNING_IPV6 = "I: Handling IPv6 prove packets..."
+INF_TERMINATED = "I: Fakeroute terminated."
 
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 # Global variables used in cb4() and cb6()
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 
 # Socket use to send IPv4 replies
-sock4 = socket.socket(socket.AF_INET,  socket.SOCK_RAW, socket.IPPROTO_RAW)
+sock4 = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
 
 # Socket use to send IPv6 replies
 sock6 = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_RAW)
@@ -86,9 +88,10 @@ sock6 = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_RAW)
 # Emulated network topology
 hopmap = dict()
 
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 # Load fakeroute file
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
+
 
 def parse_file(dst_ip, filename, hopmap):
     """
@@ -98,7 +101,7 @@ def parse_file(dst_ip, filename, hopmap):
         hopmap maps a target IP (captured by traceroute) with the corresponding
         emulated IP graph.
     """
-    f = open(filename, 'r')
+    f = open(filename, "r")
     succ = {}
     desc = None
     lines = f.readlines()
@@ -106,9 +109,9 @@ def parse_file(dst_ip, filename, hopmap):
         line = line.strip()
         if not line:
             continue
-        if line[0] == '#':
+        if line[0] == "#":
             if "DESC" in line:
-                desc = line[line.index("DESC") + 4:].strip()
+                desc = line[line.index("DESC") + 4 :].strip()
             continue
         k, v = line.split()
         if k not in succ:
@@ -118,6 +121,7 @@ def parse_file(dst_ip, filename, hopmap):
     print("   [ %32s ] %s" % (dst_ip, desc if desc else "(No description)"))
     f.close()
     hopmap[dst_ip] = succ
+
 
 def update_hopmap(handled, hopmap):
     """
@@ -131,6 +135,7 @@ def update_hopmap(handled, hopmap):
     """
     for dst_ip, filename in handled.items():
         parse_file(dst_ip, filename, hopmap)
+
 
 def queue_make(callback, is_ipv6):
     """
@@ -147,11 +152,13 @@ def queue_make(callback, is_ipv6):
 
     return queue
 
-#-----------------------------------------------------------------
+
+# -----------------------------------------------------------------
 # IPv4/IPv6 abstraction
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
 
 # IP layer
+
 
 def packet_get_version(packet):
     if isinstance(packet, IP):
@@ -159,6 +166,7 @@ def packet_get_version(packet):
     elif isinstance(packet, IP6):
         return socket.AF_INET6
     raise ValueError(ERR_INVALID_PARAMETER % packet)
+
 
 def packet_get_ttl(packet):
     """
@@ -171,6 +179,7 @@ def packet_get_ttl(packet):
     elif ip_version == socket.AF_INET6:
         return packet.hlim
     raise ValueError(ERR_INVALID_PARAMETER % packet)
+
 
 def packet_set_ttl(packet, ttl):
     """
@@ -185,6 +194,7 @@ def packet_set_ttl(packet, ttl):
     else:
         raise ValueError(ERR_INVALID_PARAMETER % packet)
 
+
 def packet_get_src_ip(packet):
     """
     :return Source IP of the packet (binary)
@@ -192,12 +202,14 @@ def packet_get_src_ip(packet):
     """
     return packet.src
 
+
 def packet_get_dst_ip(packet):
     """
     :param packet an dpkt.IP or dpkt.IP6 instance
     :return Destination IP of the IP packet (binary)
     """
     return packet.dst
+
 
 def ip_get_version(ip):
     """
@@ -208,24 +220,26 @@ def ip_get_version(ip):
     size_ip = len(ip)
     if size_ip == 16:  # IPv6
         return socket.AF_INET6
-    elif size_ip == 4: # IPv4
+    elif size_ip == 4:  # IPv4
         return socket.AF_INET
     raise ValueError(ERR_INVALID_IP % (ip, size_ip))
+
 
 def str_to_ip(ip):
     """
     :param ip An IP address (human readable string)
     :return The corresponding IP address (binary)
     """
-    try: # IPv6 ?
+    try:  # IPv6 ?
         return socket.inet_pton(socket.AF_INET6, ip)
     except socket.error:
         pass
-    try: # IPv4 ?
+    try:  # IPv4 ?
         return socket.inet_pton(socket.AF_INET, ip)
     except socket.error:
         pass
     raise ValueError(ERR_INVALID_IP % (ip, size_ip))
+
 
 def ip_to_str(ip):
     """
@@ -233,6 +247,7 @@ def ip_to_str(ip):
     :return The human-readable string related to an IP
     """
     return socket.inet_ntop(ip_get_version(ip), ip)
+
 
 def packet_get_flow_id(packet):
     """
@@ -247,17 +262,14 @@ def packet_get_flow_id(packet):
                 packet.dst,
                 packet.data.sport,
                 packet.data.dport,
-                packet.p
+                packet.p,
             )
         elif packet.p == dpkt.ip.IP_PROTO_ICMP:
-            return "%s%s%s" % (
-                packet.src,
-                packet.dst,
-                packet.p
-            )
+            return "%s%s%s" % (packet.src, packet.dst, packet.p)
     elif ip_version == socket.AF_INET6:
         return packet._v_fc_flow
     raise ValueError(ERR_INVALID_PARAMETER % packet)
+
 
 def make_icmp_reply(src_ip, dst_ip, ttl, icmp_data, icmp_type, icmp_code):
     """
@@ -274,42 +286,36 @@ def make_icmp_reply(src_ip, dst_ip, ttl, icmp_data, icmp_type, icmp_code):
 
     if ip_version == socket.AF_INET6:
 
-        icmp = ICMP6(
-            type = icmp_type,
-            code = icmp_code,
-            data = icmp_data
-        )
+        icmp = ICMP6(type=icmp_type, code=icmp_code, data=icmp_data)
 
         return IP6(
-            src  = src_ip,
-            dst  = dst_ip,
-            nxt  = dpkt.ip.IP_PROTO_ICMP6,
-            hlim = ttl,
-            plen = len(icmp),
-            data = icmp
+            src=src_ip,
+            dst=dst_ip,
+            nxt=dpkt.ip.IP_PROTO_ICMP6,
+            hlim=ttl,
+            plen=len(icmp),
+            data=icmp,
         )
 
     elif ip_version == socket.AF_INET:
-        icmp = ICMP(
-            type = icmp_type,
-            code = icmp_code,
-            data = icmp_data
-        )
+        icmp = ICMP(type=icmp_type, code=icmp_code, data=icmp_data)
 
         return IP(
-            src   = src_ip,
-            dst   = dst_ip,
-            p     = dpkt.ip.IP_PROTO_ICMP,
-            ttl   = ttl,
-            len   = len(icmp),
-            data  = icmp
+            src=src_ip,
+            dst=dst_ip,
+            p=dpkt.ip.IP_PROTO_ICMP,
+            ttl=ttl,
+            len=len(icmp),
+            data=icmp,
         )
 
     raise ValueError("Unknown IP version")
 
-#-----------------------------------------------------------------
+
+# -----------------------------------------------------------------
 # Functions called when a packet is captured
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
+
 
 def make_reply(probe_packet):
     """
@@ -345,12 +351,14 @@ def make_reply(probe_packet):
             fake_ip = dst
             if ip_version == socket.AF_INET6:
                 icmp_data = ICMP6.Unreach()
-                icmp_type = dpkt.icmp6.ICMP6_DST_UNREACH # 1 (destination unreachable)
-                icmp_code = 4                            # 4 (port unreachable) (http://en.wikipedia.org/wiki/ICMPv6)
+                icmp_type = dpkt.icmp6.ICMP6_DST_UNREACH  # 1 (destination unreachable)
+                icmp_code = (
+                    4  # 4 (port unreachable) (http://en.wikipedia.org/wiki/ICMPv6)
+                )
             elif ip_version == socket.AF_INET:
                 # http://www.networksorcery.com/enp/protocol/icmp/msg3.htm
                 icmp_data = ICMP.Unreach()
-                icmp_type = dpkt.icmp.ICMP_UNREACH       # 3 (destination unreachable)
+                icmp_type = dpkt.icmp.ICMP_UNREACH  # 3 (destination unreachable)
                 icmp_code = dpkt.icmp.ICMP_UNREACH_PORT  # 3 (bad port)
             break
         ttl -= 1
@@ -359,16 +367,16 @@ def make_reply(probe_packet):
     if not icmp_data:
         if ip_version == socket.AF_INET6:
             icmp_data = ICMP6.TimeExceed()
-            icmp_type = dpkt.icmp6.ICMP6_TIME_EXCEEDED   # 3
-            icmp_code = 0                                # 0 (hop limit exceeded in transit)
+            icmp_type = dpkt.icmp6.ICMP6_TIME_EXCEEDED  # 3
+            icmp_code = 0  # 0 (hop limit exceeded in transit)
         elif ip_version == socket.AF_INET:
             icmp_data = ICMP.TimeExceed()
-            icmp_type = dpkt.icmp.ICMP_TIMEXCEED         # 11 (time exceed)
-            icmp_code = dpkt.icmp.ICMP_TIMEXCEED_INTRANS # 0  (in transit)
+            icmp_type = dpkt.icmp.ICMP_TIMEXCEED  # 11 (time exceed)
+            icmp_code = dpkt.icmp.ICMP_TIMEXCEED_INTRANS  # 0  (in transit)
 
     # Craft ICMP data (common to ICMP unreach and time exceed)
     # - Tweak the probe packet: it has been received with TTL == 1
-    packet_set_ttl(probe_packet, 1) # ?
+    packet_set_ttl(probe_packet, 1)  # ?
 
     if ip_version == socket.AF_INET6:
         # http://www.ietf.org/rfc/rfc2463.txt
@@ -379,28 +387,33 @@ def make_reply(probe_packet):
     elif ip_version == socket.AF_INET:
         # - Put IP Header + first 8 bytes of Original Datagram's Data
         # http://www.networksorcery.com/enp/protocol/icmp/msg11.htm
-        #icmp_data.data = str(probe_packet)[:(probe_packet.__hdr_len__ + 8)]
+        # icmp_data.data = str(probe_packet)[:(probe_packet.__hdr_len__ + 8)]
         icmp_data.data = bytes(probe_packet)
 
-    print("Building fake answer %s -> %s" % (
-        fake_ip,
-        ip_to_str(packet_get_src_ip(probe_packet)),
-    ))
+    print(
+        "Building fake answer %s -> %s"
+        % (
+            fake_ip,
+            ip_to_str(packet_get_src_ip(probe_packet)),
+        )
+    )
 
     icmp_reply = make_icmp_reply(
-        str_to_ip(fake_ip),                                        # src_ip
-        packet_get_src_ip(probe_packet),                           # dst_ip
-        dpkt.ip.IP_TTL_DEFAULT + 1 - packet_get_ttl(probe_packet), # ttl
+        str_to_ip(fake_ip),  # src_ip
+        packet_get_src_ip(probe_packet),  # dst_ip
+        dpkt.ip.IP_TTL_DEFAULT + 1 - packet_get_ttl(probe_packet),  # ttl
         icmp_data,
         icmp_type,
-        icmp_code
+        icmp_code,
     )
 
     if isinstance(icmp_reply, IP6):
         from dpkt.ip6 import EXT_HDRS as ext_hdrs
+
         # icmp_reply.extension_hdrs = dict(((i, None) for i in ext_hdrs))
 
     return icmp_reply
+
 
 def cb4(probe_packet_bin):
     """
@@ -418,6 +431,7 @@ def cb4(probe_packet_bin):
     probe_packet_bin.drop()
     return 0
 
+
 def cb6(probe_packet_bin):
     """
     :brief This callback is call whenever a IPv6 packet is captured by fakeroute
@@ -434,9 +448,11 @@ def cb6(probe_packet_bin):
     probe_packet_bin.drop()
     return 0
 
-#-----------------------------------------------------------------
+
+# -----------------------------------------------------------------
 # Netfilter / iptables
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
+
 
 def update_rules(ips, is_ipv6, rules):
     """
@@ -449,16 +465,16 @@ def update_rules(ips, is_ipv6, rules):
         empty list.
     """
 
-    table = Table("filter", auto_commit = False, ipv6 = is_ipv6)
+    table = Table("filter", auto_commit=False, ipv6=is_ipv6)
     queue_num = QUEUE_NUM_IPV6 if is_ipv6 else QUEUE_NUM_IPV4
     for ip in ips:
         rule = Rule(
-            destination = ip,
-            jump = Target("NFQUEUE", "--queue-num %s" % queue_num)
+            destination=ip, jump=Target("NFQUEUE", "--queue-num %s" % queue_num)
         )
         rules.append(rule)
         table.append_rule(IPTABLES_TARGET_CHAIN, rule)
     table.commit()
+
 
 def delete_rules(rules, is_ipv6):
     """
@@ -472,7 +488,7 @@ def delete_rules(rules, is_ipv6):
         return False
 
     print(INF_DEL_IPTABLES % ("6" if is_ipv6 else ""))
-    table = Table("filter", ipv6 = is_ipv6)
+    table = Table("filter", ipv6=is_ipv6)
     for rule in rules:
         try:
             table.delete_rule(IPTABLES_TARGET_CHAIN, rule)
@@ -482,21 +498,20 @@ def delete_rules(rules, is_ipv6):
             pass
     return True
 
-#-----------------------------------------------------------------
+
+# -----------------------------------------------------------------
 # Queue threads
 # We need to run in two separate threads the IPv4 and IPv6 packet
 # handling, otherwise it does not work fine.
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
+
 
 class ThreadQueue(threading.Thread):
 
     def __init__(self, is_ipv6):
         threading.Thread.__init__(self)
         self.is_ipv6 = is_ipv6
-        self.queue = queue_make(
-            cb6 if self.is_ipv6 else cb4,
-            self.is_ipv6
-        )
+        self.queue = queue_make(cb6 if self.is_ipv6 else cb4, self.is_ipv6)
 
     def run(self):
         while True:
@@ -506,13 +521,15 @@ class ThreadQueue(threading.Thread):
             except Exception as why:
                 print(why)
 
-    def join(self, timeout = None):
+    def join(self, timeout=None):
         self.queue.unbind()
         threading.Thread.join(self, timeout)
 
-#-----------------------------------------------------------------
+
+# -----------------------------------------------------------------
 # Main program
-#-----------------------------------------------------------------
+# -----------------------------------------------------------------
+
 
 def main(has_ipv6):
     # Configuration path
@@ -533,24 +550,32 @@ def main(has_ipv6):
     else:
         has_ipv4 = (not has_ipv6) and (len(handled4) > 0)
 
-    if has_ipv4: print(INF_RUNNING_IPV4)
-    if has_ipv6: print(INF_RUNNING_IPV6)
+    if has_ipv4:
+        print(INF_RUNNING_IPV4)
+    if has_ipv6:
+        print(INF_RUNNING_IPV6)
 
-    if has_ipv4: update_hopmap(handled4, hopmap)
-    if has_ipv6: update_hopmap(handled6, hopmap)
+    if has_ipv4:
+        update_hopmap(handled4, hopmap)
+    if has_ipv6:
+        update_hopmap(handled6, hopmap)
 
     # iptables
     rules4, rules6 = [], []
 
     # Adding iptables rules
     print(INF_ADD_IPTABLES)
-    if has_ipv4: update_rules(handled4.keys(), False, rules4)
-    if has_ipv6: update_rules(handled6.keys(), True,  rules6)
+    if has_ipv4:
+        update_rules(handled4.keys(), False, rules4)
+    if has_ipv6:
+        update_rules(handled6.keys(), True, rules6)
 
     if WITH_THREADS:
         # This does not work well :(
-        if has_ipv4: t4 = ThreadQueue(False)
-        if has_ipv6: t6 = ThreadQueue(True)
+        if has_ipv4:
+            t4 = ThreadQueue(False)
+        if has_ipv6:
+            t6 = ThreadQueue(True)
         try:
             if has_ipv4:
                 t4.setDaemon(True)
@@ -559,8 +584,10 @@ def main(has_ipv6):
                 t6.setDaemon(True)
                 t6.start()
         except KeyboardInterrupt:
-            if has_ipv4: t4.join(2)
-            if has_ipv6: t6.join(2)
+            if has_ipv4:
+                t4.join(2)
+            if has_ipv6:
+                t6.join(2)
     else:
         if has_ipv4:
             q4 = queue_make(cb4, False)
@@ -569,16 +596,23 @@ def main(has_ipv6):
 
         print(INF_RUNNING)
         try:
-            if has_ipv4: q4.run()
-            if has_ipv6: q6.run()
+            if has_ipv4:
+                q4.run()
+            if has_ipv6:
+                q6.run()
         except KeyboardInterrupt:
-            if has_ipv4: q4.unbind()
-            if has_ipv6: q6.unbind()
+            if has_ipv4:
+                q4.unbind()
+            if has_ipv6:
+                q6.unbind()
 
     # Removing iptables rules
     print(INF_TERMINATED)
-    if has_ipv4: delete_rules(rules4, False)
-    if has_ipv6: delete_rules(rules6, True)
+    if has_ipv4:
+        delete_rules(rules4, False)
+    if has_ipv6:
+        delete_rules(rules6, True)
+
 
 if __name__ == "__main__":
     # TODO Fakeroute should be able to run simultaneously IPv4 and IPv6
@@ -586,7 +620,7 @@ if __name__ == "__main__":
     # For the moment, a fakeroute call only manage either IPv4 handling
     # (-4) or either IPv6 handling (-6) and so WITH_THREADS is set to False
     if WITH_THREADS:
-        main(False) # dummy parameter
+        main(False)  # dummy parameter
     else:
         has_ipv6 = False
         if len(sys.argv) == 1:
