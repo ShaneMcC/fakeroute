@@ -43,12 +43,7 @@ from common     import get_cfg_path, get_handled_files, str_ip_get_version
 
 import dpkt, socket, sys, threading, zlib
 
-try:
-    from netfilterqueue import NetfilterQueue
-    USE_NETFILTER_QUEUE = True
-except:
-    import nfqueue
-    USE_NETFILTER_QUEUE = False
+from netfilterqueue import NetfilterQueue
 
 #-----------------------------------------------------------------
 # Constants
@@ -157,22 +152,13 @@ def update_hopmap(handled, hopmap):
 #-----------------------------------------------------------------
 
 def nfq_get_payload(packet):
-    if USE_NETFILTER_QUEUE:
-        return packet.get_payload()
-    else:
-        return packet.get_data()
+    return packet.get_payload()
 
 def nfq_accept(packet):
-    if USE_NETFILTER_QUEUE:
-        packet.accept()
-    else:
-        packet.set_verdict(nfqueue.NF_ACCEPT)
+    packet.accept()
 
 def nfq_drop(packet):
-    if USE_NETFILTER_QUEUE:
-        packet.drop()
-    else:
-        packet.set_verdict(nfqueue.NF_DROP) # drop original packet
+    packet.drop()
 
 def queue_make(callback, is_ipv6):
     """
@@ -184,15 +170,9 @@ def queue_make(callback, is_ipv6):
     :return The corresponding queue
     """
     queue_num = QUEUE_NUM_IPV6 if is_ipv6 else QUEUE_NUM_IPV4
-    if USE_NETFILTER_QUEUE:
-        queue = NetfilterQueue()
-        queue.bind(queue_num, callback)
-    else:
-        queue = nfqueue.queue()
-        queue.open()
-        queue.bind(socket.AF_INET6 if is_ipv6 else socket.AF_INET)
-        queue.set_callback(callback)
-        queue.create_queue(queue_num)
+    queue = NetfilterQueue()
+    queue.bind(queue_num, callback)
+
     return queue
 
 def queue_run(queue):
@@ -200,10 +180,7 @@ def queue_run(queue):
     :brief Run queue
     :param queue to be run
     """
-    if USE_NETFILTER_QUEUE:
-        queue.run()
-    else:
-        queue.try_run()
+    queue.run()
 
 def queue_close(queue, is_ipv6):
     """
@@ -212,11 +189,7 @@ def queue_close(queue, is_ipv6):
     :param is_ipv6 Pass True iif this is an IPv6 queue, False
         iif this is an IPv4 queue
     """
-    if USE_NETFILTER_QUEUE:
-        queue.unbind()
-    else:
-        queue.unbind(socket.AF_INET6 if is_ipv6 else socket.AF_INET)
-        queue.close()
+    queue.unbind()
 
 #-----------------------------------------------------------------
 # IPv4/IPv6 abstraction
@@ -473,7 +446,7 @@ def make_reply(probe_packet):
 
     return icmp_reply
 
-def cb4_NetfilterQueue(i, probe_packet_bin):
+def cb4(probe_packet_bin):
     """
     :brief This callback is call whenever a IPv4 packet is captured by fakeroute
     :param probe_packet_bin The captured packet
@@ -489,7 +462,7 @@ def cb4_NetfilterQueue(i, probe_packet_bin):
     nfq_drop(probe_packet_bin)
     return 0
 
-def cb6_NetfilterQueue(i, probe_packet_bin):
+def cb6(probe_packet_bin):
     """
     :brief This callback is call whenever a IPv6 packet is captured by fakeroute
     :param probe_packet_bin The captured packet
@@ -504,12 +477,6 @@ def cb6_NetfilterQueue(i, probe_packet_bin):
     sock6.sendto(bytes(probe_reply), (ip_to_str(packet_get_dst_ip(probe_reply)), 0))
     nfq_drop(probe_packet_bin)
     return 0
-
-def cb4(packet_bin):
-    cb4_NetfilterQueue(0, packet_bin) # 0: unused parameter
-
-def cb6(packet_bin):
-    cb6_NetfilterQueue(0, packet_bin) # 0: unused parameter
 
 #-----------------------------------------------------------------
 # Netfilter / iptables
@@ -587,16 +554,10 @@ class ThreadQueue(threading.Thread):
     def __init__(self, is_ipv6):
         threading.Thread.__init__(self)
         self.is_ipv6 = is_ipv6
-        if USE_NETFILTER_QUEUE:
-            self.queue = queue_make(
-                cb6 if self.is_ipv6 else cb4,
-                self.is_ipv6
-            )
-        else:
-            self.queue = queue_make(
-                cb6 if self.is_ipv6 else cb4,
-                self.is_ipv6
-            )
+        self.queue = queue_make(
+            cb6 if self.is_ipv6 else cb4,
+            self.is_ipv6
+        )
 
     def run(self):
         while True:
@@ -670,15 +631,9 @@ def main(has_ipv6):
             if has_ipv6: t6.join(2)
     else:
         if has_ipv4:
-            if USE_NETFILTER_QUEUE:
-                q4 = queue_make(cb4, False)
-            else:
-                q4 = queue_make(cb4, False)
+            q4 = queue_make(cb4, False)
         if has_ipv6:
-            if USE_NETFILTER_QUEUE:
-                q6 = queue_make(cb6, True)
-            else:
-                q6 = queue_make(cb6, True)
+            q6 = queue_make(cb6, True)
 
         print(INF_RUNNING)
         try:
