@@ -45,6 +45,9 @@ import dpkt, socket, sys, threading, zlib
 
 from netfilterqueue import NetfilterQueue
 
+from netfilter.rule  import Rule, Target
+from netfilter.table import Table, IptablesError
+
 #-----------------------------------------------------------------
 # Constants
 #-----------------------------------------------------------------
@@ -56,30 +59,12 @@ IPTABLES_TARGET_CHAIN = 'INPUT'
 QUEUE_NUM_IPV4 = 1
 QUEUE_NUM_IPV6 = 0
 
-# (IP, port) targets for IPv4 and IPv6 replies
-TARGET_IPV4 = ("127.0.0.1", 0)
-TARGET_IPV6 = ("::1", 0)
-
 #-----------------------------------------------------------------
 # Messages
 #-----------------------------------------------------------------
 
 ERR_INVALID_PARAMETER = "E: Invalid parameter (%r)"
 ERR_INVALID_IP        = "E: Invalid IP (%r) (size = %r)"
-
-WNG_NETFILTER = """
-W: python-netfilter module not found.
-You will need to add iptables rules manually so that incoming packets are sent to
-the QUEUE target in order to be processed by this program.
-"""
-
-WNG_CLEAN_IPTABLES    = f"""
-W: Remember to remove any iptables rules you might have added.
-Examples:
-    iptables  -F {IPTABLES_TARGET_CHAIN}
-    ip6tables -F {IPTABLES_TARGET_CHAIN}
-"""
-
 INF_ADD_IPTABLES      = "I: Adding iptables rules for handled destinations (see \"iptables -nL\" and \"ip6tables -nL\")"
 INF_DEL_IPTABLES      = "I: Removing previously added ip%stables rules"
 INF_RUNNING           = "I: Running..."
@@ -453,20 +438,6 @@ def cb6(probe_packet_bin):
 # Netfilter / iptables
 #-----------------------------------------------------------------
 
-def check_netfilter():
-    """
-    :return True iif python-netfilter is properly installed
-    """
-    try:
-        from netfilter.rule  import Rule, Target
-        from netfilter.table import Table
-        return True
-    except ImportError:
-        print("E: Missing package. Please install python-netfilter")
-    except Exception as why:
-        print(why)
-    return False
-
 def update_rules(ips, is_ipv6, rules):
     """
     :brief Enrich a list of iptable rules in order to capture the traffic sent
@@ -477,8 +448,6 @@ def update_rules(ips, is_ipv6, rules):
     :param rules The list of iptables rules  to enrich. You may pass an
         empty list.
     """
-    from netfilter.rule  import Rule, Target
-    from netfilter.table import Table
 
     table = Table("filter", auto_commit = False, ipv6 = is_ipv6)
     queue_num = QUEUE_NUM_IPV6 if is_ipv6 else QUEUE_NUM_IPV4
@@ -498,7 +467,6 @@ def delete_rules(rules, is_ipv6):
     :param is_ipv6 A boolean set to True iif ips only contains IPv6 addresses.
     :return True iif at least one rule has been removed
     """
-    from netfilter.table import Table, IptablesError
 
     if not rules:
         return False
@@ -574,17 +542,10 @@ def main(has_ipv6):
     # iptables
     rules4, rules6 = [], []
 
-    if not check_netfilter():
-        print(WNG_NETFILTER)
-        for ip4 in sorted(handled4.keys()):
-            print("    iptables  -A %s -d %s -j QUEUE --queue-num %s" % (IPTABLES_TARGET_CHAIN, ip4, QUEUE_NUM_IPV4))
-        for ip6 in sorted(handled6.keys()):
-            print("    ip6tables -A %s -d %s -j QUEUE --queue-num %s" % (IPTABLES_TARGET_CHAIN, ip6, QUEUE_NUM_IPV6))
-    else:
-        # Adding iptables rules
-        print(INF_ADD_IPTABLES)
-        if has_ipv4: update_rules(handled4.keys(), False, rules4)
-        if has_ipv6: update_rules(handled6.keys(), True,  rules6)
+    # Adding iptables rules
+    print(INF_ADD_IPTABLES)
+    if has_ipv4: update_rules(handled4.keys(), False, rules4)
+    if has_ipv6: update_rules(handled6.keys(), True,  rules6)
 
     if WITH_THREADS:
         # This does not work well :(
@@ -616,11 +577,8 @@ def main(has_ipv6):
 
     # Removing iptables rules
     print(INF_TERMINATED)
-    if check_netfilter():
-        if has_ipv4: delete_rules(rules4, False)
-        if has_ipv6: delete_rules(rules6, True)
-    else:
-        print(WNG_CLEAN_IPTABLES)
+    if has_ipv4: delete_rules(rules4, False)
+    if has_ipv6: delete_rules(rules6, True)
 
 if __name__ == "__main__":
     # TODO Fakeroute should be able to run simultaneously IPv4 and IPv6
