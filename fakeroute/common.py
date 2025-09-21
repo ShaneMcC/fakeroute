@@ -46,9 +46,9 @@ ERR_NO_CONF = "E: No configuration directory found in %r" % CONFIGPATH
 
 def get_cfg_path():
     """
-    \brief For each directory stored in CONFIGPATH, return the first
+    :brief For each directory stored in CONFIGPATH, return the first
         existing directory. If no one exists, return None.
-    \return The first valid configuration directory, None otherwise
+    :return The first valid configuration directory, None otherwise
     """
     for path in CONFIGPATH:
         if os.path.exists(path):
@@ -57,9 +57,9 @@ def get_cfg_path():
 
 def sort_ip4_list(l):
     """
-    \brief Sort a list of IPv4 address in the lexicographic order
-    \param l The list to sort
-    \return The corresponding sorted list
+    :brief Sort a list of IPv4 address in the lexicographic order
+    :param l The list to sort
+    :return The corresponding sorted list
     """
     ll = [tuple(x.split('.')) for x in l]
     ll.sort()
@@ -67,11 +67,11 @@ def sort_ip4_list(l):
 
 def get_handled_files(cfg_path):
     """
-    \brief Retrieve according to the filenames in 'cfg_path' the IPs
+    :brief Retrieve according to the filenames in 'cfg_path' the IPs
         handled by fakeroute.
-    \param cfg_path The directory storing the network topology
+    :param cfg_path The directory storing the network topology
         emulated by fakeroute.
-    \return A pair made of two dictionnaries:
+    :return A pair made of two dictionnaries:
         handled4 { String: String } maps a target IPv4 with the filename it is issued
         handled6 { String: String } maps a target IPv6 with the filename it is issued
     """
@@ -86,10 +86,10 @@ def get_handled_files(cfg_path):
                     handled6[filename.split('-')[0]] = os.path.join(cfg_path, filename)
                 elif ip_version == socket.AF_INET: 
                     handled4[filename.split('-')[0]] = os.path.join(cfg_path, filename)
-            except ValueError, why:
-                print why
+            except ValueError as why:
+                print(why)
         else:
-            print "I: Ignored target file '%s'" % filename
+            print("I: Ignored target file '%s'" % filename)
     return (handled4, handled6)
 
 #-----------------------------------------------------------------
@@ -98,7 +98,7 @@ def get_handled_files(cfg_path):
 
 def str_ip_get_version(ip):
     """
-    \param ip A string which should contain an IP address
+    :param ip A string which should contain an IP address
     """
     try: # IPv6 ?
         ip = socket.inet_pton(socket.AF_INET6, ip)
