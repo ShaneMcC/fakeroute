@@ -147,19 +147,6 @@ def update_hopmap(handled, hopmap):
     for dst_ip, filename in handled.items():
         parse_file(dst_ip, filename, hopmap)
 
-#-----------------------------------------------------------------
-# NFQueue abstraction
-#-----------------------------------------------------------------
-
-def nfq_get_payload(packet):
-    return packet.get_payload()
-
-def nfq_accept(packet):
-    packet.accept()
-
-def nfq_drop(packet):
-    packet.drop()
-
 def queue_make(callback, is_ipv6):
     """
     :brief Create a queue binded to an appropriate socket.
@@ -174,22 +161,6 @@ def queue_make(callback, is_ipv6):
     queue.bind(queue_num, callback)
 
     return queue
-
-def queue_run(queue):
-    """
-    :brief Run queue
-    :param queue to be run
-    """
-    queue.run()
-
-def queue_close(queue, is_ipv6):
-    """
-    :brief Close queue
-    :param queue The queue to be closed
-    :param is_ipv6 Pass True iif this is an IPv6 queue, False
-        iif this is an IPv4 queue
-    """
-    queue.unbind()
 
 #-----------------------------------------------------------------
 # IPv4/IPv6 abstraction
@@ -456,10 +427,10 @@ def cb4(probe_packet_bin):
     :return 1 if the packet is dropped
             0 otherwise
     """
-    probe_packet = IP(nfq_get_payload(probe_packet_bin))
+    probe_packet = IP(probe_packet_bin.get_payload())
     probe_reply = make_reply(probe_packet)
     sock4.sendto(bytes(probe_reply), (ip_to_str(packet_get_dst_ip(probe_reply)), 0))
-    nfq_drop(probe_packet_bin)
+    probe_packet_bin.drop()
     return 0
 
 def cb6(probe_packet_bin):
@@ -472,10 +443,10 @@ def cb6(probe_packet_bin):
     :return 1 if the packet is dropped
             0 otherwise
     """
-    probe_packet = IP6(nfq_get_payload(probe_packet_bin))
+    probe_packet = IP6(probe_packet_bin.get_payload())
     probe_reply = make_reply(probe_packet)
     sock6.sendto(bytes(probe_reply), (ip_to_str(packet_get_dst_ip(probe_reply)), 0))
-    nfq_drop(probe_packet_bin)
+    probe_packet_bin.drop()
     return 0
 
 #-----------------------------------------------------------------
@@ -563,12 +534,12 @@ class ThreadQueue(threading.Thread):
         while True:
             print(INF_RUNNING)
             try:
-                queue_run(self.queue)
+                self.queue.run()
             except Exception as why:
                 print(why)
 
     def join(self, timeout = None):
-        queue_close(self.queue, self.is_ipv6)
+        self.queue.unbind()
         threading.Thread.join(self, timeout)
 
 #-----------------------------------------------------------------
@@ -637,11 +608,11 @@ def main(has_ipv6):
 
         print(INF_RUNNING)
         try:
-            if has_ipv4: queue_run(q4)
-            if has_ipv6: queue_run(q6)
+            if has_ipv4: q4.run()
+            if has_ipv6: q6.run()
         except KeyboardInterrupt:
-            if has_ipv4: queue_close(q4, False)
-            if has_ipv6: queue_close(q6, True)
+            if has_ipv4: q4.unbind()
+            if has_ipv6: q6.unbind()
 
     # Removing iptables rules
     print(INF_TERMINATED)
