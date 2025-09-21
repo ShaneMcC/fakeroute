@@ -54,6 +54,9 @@ except:
 # Constants
 #-----------------------------------------------------------------
 
+# Target Chain
+IPTABLES_TARGET_CHAIN = 'OUTPUT'
+
 # Netfilter queue-nums
 QUEUE_NUM_IPV4 = 1
 QUEUE_NUM_IPV6 = 0
@@ -75,11 +78,11 @@ You will need to add iptables rules manually so that incoming packets are sent t
 the QUEUE target in order to be processed by this program.
 """
 
-WNG_CLEAN_IPTABLES    = """
+WNG_CLEAN_IPTABLES    = f"""
 W: Remember to remove any iptables rules you might have added.
 Examples:
-    iptables  -F OUTPUT
-    ip6tables -F OUTPUT
+    iptables  -F {IPTABLES_TARGET_CHAIN}
+    ip6tables -F {IPTABLES_TARGET_CHAIN}
 """
 
 INF_ADD_IPTABLES      = "I: Adding iptables rules for handled destinations (see \"iptables -nL\" and \"ip6tables -nL\")"
@@ -547,7 +550,7 @@ def update_rules(ips, is_ipv6, rules):
             jump = Target("NFQUEUE", "--queue-num %s" % queue_num)
         )
         rules.append(rule)
-        table.append_rule("OUTPUT", rule)
+        table.append_rule(IPTABLES_TARGET_CHAIN, rule)
     table.commit()
 
 def delete_rules(rules, is_ipv6):
@@ -566,8 +569,8 @@ def delete_rules(rules, is_ipv6):
     table = Table("filter", ipv6 = is_ipv6)
     for rule in rules:
         try:
-            table.delete_rule("OUTPUT", rule)
-        except IptablesError, why:
+            table.delete_rule(IPTABLES_TARGET_CHAIN, rule)
+        except IptablesError as why:
             # This iptables rule has probably been removed manually...
             print(why)
             pass
@@ -642,9 +645,9 @@ def main(has_ipv6):
     if not check_netfilter():
         print(WNG_NETFILTER)
         for ip4 in sorted(handled4.keys()):
-            print("    iptables  -A OUTPUT -d %s -j QUEUE --queue-num %s" % (ip4, QUEUE_NUM_IPV4))
+            print("    iptables  -A %s -d %s -j QUEUE --queue-num %s" % (IPTABLES_TARGET_CHAIN, ip4, QUEUE_NUM_IPV4))
         for ip6 in sorted(handled6.keys()):
-            print("    ip6tables -A OUTPUT -d %s -j QUEUE --queue-num %s" % (ip6, QUEUE_NUM_IPV6))
+            print("    ip6tables -A %s -d %s -j QUEUE --queue-num %s" % (IPTABLES_TARGET_CHAIN, ip6, QUEUE_NUM_IPV6))
     else:
         # Adding iptables rules
         print(INF_ADD_IPTABLES)
