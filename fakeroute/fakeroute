@@ -276,7 +276,7 @@ def ip_get_version(ip):
     :param ip An IP address (binary)
     :return 4 if ip is an IPv4, 6 if ip is an IPv6
     """
-    size_ip = len(str(ip))
+    size_ip = len(ip)
     if size_ip == 16:  # IPv6
         return socket.AF_INET6
     elif size_ip == 4: # IPv4
@@ -327,7 +327,7 @@ def packet_get_flow_id(packet):
                 packet.p
             )
     elif ip_version == socket.AF_INET6:
-        return packet.v_fc_flow
+        return packet._v_fc_flow
     raise ValueError(ERR_INVALID_PARAMETER % packet)
 
 def make_icmp_reply(src_ip, dst_ip, ttl, icmp_data, icmp_type, icmp_code):
@@ -446,12 +446,12 @@ def make_reply(probe_packet):
         # In data: As much of invoking packet as will fit without the ICMPv6 packet
         # exceeding the minimum IPv6 MTU [IPv6]. The MTU is often set to 1280 which
         # is enough to contain the whole probe packet.
-        icmp_data.data = str(probe_packet)[:]
+        icmp_data.data = bytes(probe_packet)
     elif ip_version == socket.AF_INET:
         # - Put IP Header + first 8 bytes of Original Datagram's Data
         # http://www.networksorcery.com/enp/protocol/icmp/msg11.htm
         #icmp_data.data = str(probe_packet)[:(probe_packet.__hdr_len__ + 8)]
-        icmp_data.data = str(probe_packet)[:]
+        icmp_data.data = bytes(probe_packet)
 
     print("Building fake answer %s -> %s" % (
         fake_ip,
@@ -468,10 +468,10 @@ def make_reply(probe_packet):
     )
 
     if isinstance(icmp_reply, IP6):
-        from dpkt.ip6 import ext_hdrs
-        icmp_reply.extension_hdrs = dict(((i, None) for i in ext_hdrs))
+        from dpkt.ip6 import EXT_HDRS as ext_hdrs
+        # icmp_reply.extension_hdrs = dict(((i, None) for i in ext_hdrs))
 
-    return str(icmp_reply)
+    return icmp_reply
 
 def cb4_NetfilterQueue(i, probe_packet_bin):
     """
@@ -484,8 +484,8 @@ def cb4_NetfilterQueue(i, probe_packet_bin):
             0 otherwise
     """
     probe_packet = IP(nfq_get_payload(probe_packet_bin))
-    probe_reply_bin = make_reply(probe_packet)
-    sock4.sendto(probe_reply_bin, TARGET_IPV4)
+    probe_reply = make_reply(probe_packet)
+    sock4.sendto(bytes(probe_reply), (ip_to_str(packet_get_dst_ip(probe_reply)), 0))
     nfq_drop(probe_packet_bin)
     return 0
 
@@ -500,8 +500,8 @@ def cb6_NetfilterQueue(i, probe_packet_bin):
             0 otherwise
     """
     probe_packet = IP6(nfq_get_payload(probe_packet_bin))
-    probe_reply_bin = make_reply(probe_packet)
-    sock6.sendto(probe_reply_bin, TARGET_IPV6)
+    probe_reply = make_reply(probe_packet)
+    sock6.sendto(bytes(probe_reply), (ip_to_str(packet_get_dst_ip(probe_reply)), 0))
     nfq_drop(probe_packet_bin)
     return 0
 
@@ -589,7 +589,7 @@ class ThreadQueue(threading.Thread):
         self.is_ipv6 = is_ipv6
         if USE_NETFILTER_QUEUE:
             self.queue = queue_make(
-                cb6_NetfilterQueue if self.is_ipv6 else cb4_NetfilterQueue,
+                cb6 if self.is_ipv6 else cb4,
                 self.is_ipv6
             )
         else:
@@ -671,12 +671,12 @@ def main(has_ipv6):
     else:
         if has_ipv4:
             if USE_NETFILTER_QUEUE:
-                q4 = queue_make(cb4_NetfilterQueue, False)
+                q4 = queue_make(cb4, False)
             else:
                 q4 = queue_make(cb4, False)
         if has_ipv6:
             if USE_NETFILTER_QUEUE:
-                q6 = queue_make(cb6_NetfilterQueue,True)
+                q6 = queue_make(cb6, True)
             else:
                 q6 = queue_make(cb6, True)
 
