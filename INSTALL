@@ -1,11 +1,10 @@
 fakeroute requires the following python modules to be installed:
- - python-nfqueue
- - python-dpkt
- - python-dumbnet
- - python-netfilter
+ - netfilterqueue
+ - dpkt
+ - netfilter
 
 fakeroute-plot additionally requires:
- - python-pydot
+ - pydot
 
 Both programs require the presence of a directory named 'targets' in one of the
 following locations:
